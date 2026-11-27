@@ -1,11 +1,11 @@
 // Paste into the Apps Script editor of the Google Sheet that receives your Google Form responses.
 // Then run setup() once and approve the permissions.
 const CFG = {
-  EVENT_NAME: "Your Event Name",
+  EVENT_NAME: "ICT Furom",
   EVENT_DATE: "27 November 2026",
-  ORGANIZER: "Your Organization",
-  SIGNATORY: "Juan Dela Cruz, Program Director",
-  CODE: "CHANGE-ME",            // must match the event code you tell attendees
+  ORGANIZER: "CALINAN NATIONAL HIGH SCHOOL",
+  SIGNATORY: "JERSAM M. BANGCOT, Principal III",
+  CODE: "123",            // must match the event code you tell attendees
   NAME_Q: "Full name",          // form question titles (must match exactly)
   EMAIL_Q: "Email",
   CODE_Q: "Event code"
