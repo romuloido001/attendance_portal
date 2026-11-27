@@ -1,42 +1,38 @@
-// Paste into the Apps Script editor of the Google Sheet that receives your Google Form responses.
-// Then run setup() once and approve the permissions.
+// Google Apps Script: records attendance in the bound Sheet and emails a PDF certificate automatically.
 const CFG = {
-  EVENT_NAME: "ICT Furom",
+  EVENT_NAME: "Your Event Name",
   EVENT_DATE: "27 November 2026",
-  ORGANIZER: "CALINAN NATIONAL HIGH SCHOOL",
-  SIGNATORY: "JERSAM M. BANGCOT, Principal III",
-  CODE: "123",            // must match the event code you tell attendees
-  NAME_Q: "Full name",          // form question titles (must match exactly)
-  EMAIL_Q: "Email",
-  CODE_Q: "123"
+  ORGANIZER: "Your Organization",
+  SIGNATORY: "Juan Dela Cruz, Program Director",
+  CODE: "123"                     // event code attendees must enter
 };
 
-function setup() {
-  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger("onFormSubmit").forSpreadsheet(SpreadsheetApp.getActive()).onFormSubmit().create();
+function doGet() {
+  return out({name: CFG.EVENT_NAME, date: CFG.EVENT_DATE, org: CFG.ORGANIZER});
 }
 
-function onFormSubmit(e) {
-  const sh = e.range.getSheet(), row = e.range.getRow(), nv = e.namedValues;
-  const name = String((nv[CFG.NAME_Q] || [""])[0]).trim();
-  const email = String((nv[CFG.EMAIL_Q] || [""])[0]).trim().toLowerCase();
-  const code = String((nv[CFG.CODE_Q] || [""])[0]).trim();
-  const lastFormCol = e.range.getLastColumn();
-  const idCol = lastFormCol + 1, statusCol = lastFormCol + 2;
-  if (row === 2) { sh.getRange(1, idCol).setValue("Certificate ID"); sh.getRange(1, statusCol).setValue("Status"); }
-  const status = s => sh.getRange(row, statusCol).setValue(s);
+function doPost(e) {
+  try {
+    const d = JSON.parse(e.postData.contents);
+    const name = String(d.name || "").trim(), email = String(d.email || "").trim().toLowerCase();
+    if (!name) throw new Error("Please enter your name.");
+    if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error("Please enter a valid email.");
+    if (String(d.code || "").trim().toLowerCase() !== CFG.CODE.toLowerCase()) throw new Error("That event code is not correct.");
 
-  if (code.toLowerCase() !== CFG.CODE.toLowerCase()) return status("Rejected: wrong code");
-  if (!/^\S+@\S+\.\S+$/.test(email)) return status("Rejected: invalid email");
-  const emailCol = sh.getRange(1, 1, 1, lastFormCol).getValues()[0].indexOf(CFG.EMAIL_Q) + 1;
-  if (row > 2 && emailCol > 0) {
-    const prev = sh.getRange(2, emailCol, row - 2, 1).getValues().flat().map(v => String(v).trim().toLowerCase());
-    if (prev.indexOf(email) !== -1) return status("Duplicate: not sent");
+    const lock = LockService.getScriptLock(); lock.waitLock(10000);
+    try {
+      const sh = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+      if (sh.getLastRow() === 0) sh.appendRow(["Timestamp", "Name", "Email", "Certificate ID"]);
+      const emails = sh.getLastRow() > 1 ? sh.getRange(2, 3, sh.getLastRow() - 1, 1).getValues().flat().map(String) : [];
+      if (emails.indexOf(email) !== -1) throw new Error("This email has already checked in. Check your inbox (and spam).");
+      const id = "CERT-" + Utilities.getUuid().slice(0, 8).toUpperCase();
+      sh.appendRow([new Date(), name, email, id]);
+      sendCertificate(name, email, id);
+    } finally { lock.releaseLock(); }
+    return out({ok: true});
+  } catch (err) {
+    return out({ok: false, error: err.message});
   }
-  const id = "CERT-" + Utilities.getUuid().slice(0, 8).toUpperCase();
-  sh.getRange(row, idCol).setValue(id);
-  try { sendCertificate(name, email, id); status("Sent " + new Date().toLocaleString()); }
-  catch (err) { status("Error: " + err.message); }
 }
 
 function sendCertificate(name, email, id) {
@@ -67,3 +63,5 @@ function certHtml(name, id) {
     '<p style="font-size:11px;color:#6a7080;margin-top:30px">Certificate ID: ' + id + '</p>' +
     '</div></div></body></html>';
 }
+
+function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
