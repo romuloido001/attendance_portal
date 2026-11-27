@@ -3,59 +3,217 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Attendance Portal</title>
+<title>Event Attendance Portal</title>
 <style>
-:root{--bg:#f6f5f1;--surface:#fff;--text:#1f2430;--muted:#6a7080;--line:#dcdad2;--accent:#1f4e79;--accent-text:#fff;--ok:#2e7d4f;--err:#b3261e;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#14171d;--surface:#1d222b;--text:#e8e9ee;--muted:#98a0b0;--line:#323846;--accent:#7fb2e5;--accent-text:#10161d;--ok:#6cc58d;--err:#f2837b;color-scheme:dark}}
+:root{--bg:#eef1f4;--card:#fff;--ink:#1b2430;--muted:#5d6b7a;--line:#d5dce3;--accent:#0f766e;--accent-ink:#fff;--bad:#b42318;--ok:#067647}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#11161c;--card:#1a222b;--ink:#e8edf2;--muted:#9aa8b6;--line:#2c3743;--accent:#2dd4bf;--accent-ink:#06201c;--bad:#f97066;--ok:#47cd89}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:520px;margin:0 auto;padding:28px 16px 48px}
-h1{font-size:1.5rem;margin:0 0 4px}.sub{color:var(--muted);margin:0 0 20px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px}
-label{display:block;font-size:.85rem;color:var(--muted);margin:12px 0 4px}
-input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
-button{margin-top:16px;padding:10px 16px;border:0;background:var(--accent);color:var(--accent-text);border-radius:8px;font:inherit;cursor:pointer}
-button:disabled{opacity:.5}
-.msg{margin-top:14px}.ok{color:var(--ok)}.err{color:var(--err)}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.wrap{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+header h1{font:700 1.9rem/1.2 Georgia,"Times New Roman",serif;margin:0 0 4px}
+header p{margin:0;color:var(--muted)}
+nav{display:flex;gap:4px;margin:20px 0 16px;border-bottom:1px solid var(--line)}
+nav button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;font:inherit;color:var(--muted);cursor:pointer}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--accent);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input,textarea,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--bg);color:var(--ink)}
+textarea{min-height:140px;font-family:ui-monospace,Menlo,monospace;font-size:.9rem}
+button.btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:11px 18px;font:inherit;font-weight:600;cursor:pointer;margin-top:14px}
+button.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.btn.danger{background:transparent;color:var(--bad);border:1px solid var(--bad)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.msg{margin-top:14px;padding:12px 14px;border-radius:8px;border:1px solid var(--line)}
+.msg.ok{border-color:var(--ok);color:var(--ok)}.msg.bad{border-color:var(--bad);color:var(--bad)}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 200px}
+.stat{font:700 2rem Georgia,serif}
+.tablebox{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.hint{color:var(--muted);font-size:.88rem}
+canvas{width:100%;height:auto;border:1px solid var(--line);border-radius:6px;margin-top:12px}
+.hidden{display:none}
 </style>
 </head>
 <body>
-<main>
-  <h1 id="title">Attendance Portal</h1>
-  <p class="sub" id="sub">Loading…</p>
-  <form class="card" id="f">
-    <label for="name">Full name (as it should appear on the certificate)</label>
-    <input id="name" autocomplete="name" required>
-    <label for="email">Email</label>
-    <input id="email" type="email" autocomplete="email" required>
-    <label for="code">Event code</label>
-    <input id="code" autocomplete="off" required>
-    <button id="go" type="submit">Mark me present</button>
-    <div class="msg" id="msg"></div>
-  </form>
-</main>
+<div class="wrap">
+<header>
+  <h1 id="evTitle">Event Attendance Portal</h1>
+  <p id="evMeta">Check in, then download your certificate of attendance.</p>
+</header>
+
+<nav role="tablist">
+  <button role="tab" aria-selected="true" data-tab="checkin">Check in</button>
+  <button role="tab" aria-selected="false" data-tab="cert">My certificate</button>
+  <button role="tab" aria-selected="false" data-tab="admin">Organizer</button>
+</nav>
+
+<section id="checkin">
+  <div class="card">
+    <label for="ciName">Full name</label>
+    <input id="ciName" autocomplete="name">
+    <label for="ciEmail">Email</label>
+    <input id="ciEmail" type="email" autocomplete="email">
+    <button class="btn" id="ciBtn">Check in</button>
+    <div id="ciMsg" role="status"></div>
+  </div>
+</section>
+
+<section id="cert" class="hidden">
+  <div class="card">
+    <p class="hint">Enter the email you used to check in.</p>
+    <label for="ceEmail">Email</label>
+    <input id="ceEmail" type="email">
+    <button class="btn" id="ceBtn">Find my certificate</button>
+    <div id="ceMsg" role="status"></div>
+    <div id="ceOut" class="hidden">
+      <canvas id="canvas" width="1600" height="1130" aria-label="Certificate preview"></canvas>
+      <button class="btn" id="dlBtn">Download PNG</button>
+      <button class="btn alt" id="prBtn">Print / Save as PDF</button>
+    </div>
+  </div>
+</section>
+
+<section id="admin" class="hidden">
+  <div class="card">
+    <label for="pin">Organizer PIN</label>
+    <input id="pin" type="password" inputmode="numeric">
+    <button class="btn" id="pinBtn">View attendance</button>
+    <p class="hint">Event details, roster and PIN are edited in your Google Sheet.</p>
+    <div id="pinMsg" role="status"></div>
+  </div>
+  <div id="panel" class="hidden">
+    <div class="card"><div class="row">
+      <div><div class="stat" id="cnt">0</div><div class="hint">checked in</div></div>
+      <div><div class="stat" id="exp">0</div><div class="hint">on roster</div></div>
+    </div></div>
+    <div class="card">
+      <h2 style="margin-top:0">Attendance log</h2>
+      <div class="tablebox"><table><thead><tr><th>Name</th><th>Email</th><th>Time</th><th>Certificate ID</th></tr></thead><tbody id="log"></tbody></table></div>
+      <button class="btn" id="refBtn">Refresh</button>
+      <button class="btn alt" id="csvBtn">Export CSV</button>
+    </div>
+  </div>
+</section>
+</div>
+
 <script>
-// 1) Paste your deployed Google Apps Script web app URL here (see README).
-const API_URL = "https://script.google.com/macros/s/AKfycbzOn6dVWHZcHhne5Qhy7wfa1pwd6IcuH9b7C7FMikp4C4JIE71kc6AlJbdj0GmkqRE8/exec";
+/* Paste your Apps Script web app URL (ends in /exec) here */
+const API_URL = 'https://script.google.com/macros/s/AKfycbwr2eqKwtpTIPrCZoSTGPHRnNepizbB0kp8JU36dkWEUGagLSrYFq3nxbjxnthMDBiS/exec';
 
 const $ = id => document.getElementById(id);
-fetch(API_URL).then(r => r.json()).then(e => {
-  $('title').textContent = e.name;
-  $('sub').textContent = [e.date, e.org].filter(Boolean).join(' · ');
-}).catch(() => { $('sub').textContent = 'Could not load event details.'; });
+const norm = s => (s||'').trim().toLowerCase();
+let S = {eventName:'Event Attendance Portal',date:'',venue:'',organizer:'',signatory:''};
 
-$('f').addEventListener('submit', async ev => {
-  ev.preventDefault();
-  const m = $('msg'); m.className = 'msg'; m.textContent = 'Submitting…'; $('go').disabled = true;
-  try {
-    const r = await fetch(API_URL, {method: 'POST', body: JSON.stringify({
-      name: $('name').value.trim(), email: $('email').value.trim(), code: $('code').value.trim()})});
-    const d = await r.json();
-    if (d.ok) { m.className = 'msg ok'; m.textContent = 'You’re checked in. Your certificate of attendance has been emailed to you.'; $('f').reset(); }
-    else { m.className = 'msg err'; m.textContent = d.error || 'Something went wrong.'; }
-  } catch (e) { m.className = 'msg err'; m.textContent = 'Could not reach the server. Please try again.'; }
-  $('go').disabled = false;
+async function api(payload){
+  if(!API_URL) throw new Error('API_URL is not set in index.html yet.');
+  const r = await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
+  return r.json();
+}
+function say(el, text, cls){ el.innerHTML=''; const d=document.createElement('div'); d.className='msg '+cls; d.textContent=text; el.appendChild(d); }
+function busy(btn, on, label){ btn.disabled=on; btn.textContent = on ? 'Please wait…' : label; }
+async function run(btn, label, msgEl, fn){
+  busy(btn,true,label);
+  try{ await fn(); }catch(err){ say(msgEl, err.message==='Failed to fetch' ? 'Could not reach the server. Check your connection and the API_URL.' : err.message,'bad'); }
+  busy(btn,false,label);
+}
+
+function header(){
+  $('evTitle').textContent = S.eventName;
+  $('evMeta').textContent = [S.date,S.venue].filter(Boolean).join(' · ') || 'Check in, then download your certificate of attendance.';
+  document.title = S.eventName + ' – Attendance';
+}
+async function init(){
+  if(!API_URL){ say($('ciMsg'),'Setup needed: paste your Apps Script URL into API_URL in index.html.','bad'); return; }
+  try{ const r = await (await fetch(API_URL)).json(); if(r.ok){ S = r.config; header(); } }
+  catch(e){ say($('ciMsg'),'Could not load event details. Reload the page.','bad'); }
+}
+
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected', x===b));
+  ['checkin','cert','admin'].forEach(t=>$(t).classList.toggle('hidden', t!==b.dataset.tab));
+}));
+
+/* Check-in */
+$('ciBtn').addEventListener('click',()=>{
+  const name=$('ciName').value.trim(), email=norm($('ciEmail').value);
+  if(!name || !/^\S+@\S+\.\S+$/.test(email)) return say($('ciMsg'),'Enter your full name and a valid email address.','bad');
+  run($('ciBtn'),'Check in',$('ciMsg'),async()=>{
+    const r = await api({action:'checkin',name,email});
+    if(!r.ok) return say($('ciMsg'),r.error,'bad');
+    say($('ciMsg'), r.status==='already' ? 'You are already checked in, '+r.name+'. Open “My certificate” to download it.' : 'Checked in, '+r.name+'. Welcome!','ok');
+    if(r.status==='new'){ $('ciName').value=''; $('ciEmail').value=''; }
+  });
 });
+
+/* Certificate */
+let current=null;
+$('ceBtn').addEventListener('click',()=>{
+  $('ceOut').classList.add('hidden');
+  const email=norm($('ceEmail').value);
+  if(!email) return say($('ceMsg'),'Enter the email you used to check in.','bad');
+  run($('ceBtn'),'Find my certificate',$('ceMsg'),async()=>{
+    const r = await api({action:'cert',email});
+    if(!r.ok) return say($('ceMsg'),r.error,'bad');
+    current=r.record; $('ceMsg').innerHTML=''; $('ceOut').classList.remove('hidden'); draw(current);
+  });
+});
+function fit(ctx,text,maxW,size,face){ do{ ctx.font=`italic 700 ${size}px ${face}`; size-=2; }while(ctx.measureText(text).width>maxW && size>30); }
+function draw(rec){
+  const c=$('canvas'), x=c.getContext('2d'), W=c.width, H=c.height, serif='Georgia,"Times New Roman",serif';
+  x.fillStyle='#fff'; x.fillRect(0,0,W,H);
+  x.strokeStyle='#0f3d3a'; x.lineWidth=14; x.strokeRect(40,40,W-80,H-80);
+  x.strokeStyle='#b08d3c'; x.lineWidth=3; x.strokeRect(70,70,W-140,H-140);
+  x.textAlign='center'; x.fillStyle='#0f3d3a';
+  x.font=`700 78px ${serif}`; x.fillText('Certificate of Attendance',W/2,260);
+  x.fillStyle='#b08d3c'; x.fillRect(W/2-120,295,240,4);
+  x.fillStyle='#4a5560'; x.font=`28px ${serif}`; x.fillText('This certifies that',W/2,400);
+  x.fillStyle='#1b2430'; fit(x,rec.name,W-360,110,serif); x.fillText(rec.name,W/2,540);
+  x.fillStyle='#b08d3c'; x.fillRect(260,575,W-520,2);
+  x.fillStyle='#4a5560'; x.font=`28px ${serif}`; x.fillText('attended',W/2,650);
+  x.fillStyle='#0f3d3a'; fit(x,S.eventName,W-300,66,serif); x.fillText(S.eventName,W/2,740);
+  x.fillStyle='#4a5560'; x.font=`28px ${serif}`;
+  const meta=[S.date,S.venue].filter(Boolean).join(', '); if(meta) x.fillText(meta,W/2,800);
+  x.fillText('Organized by '+S.organizer,W/2,850);
+  x.strokeStyle='#4a5560'; x.lineWidth=2; x.beginPath(); x.moveTo(W/2-200,980); x.lineTo(W/2+200,980); x.stroke();
+  x.font=`24px ${serif}`; x.fillText(S.signatory||S.organizer,W/2,1015);
+  x.textAlign='left'; x.font='20px ui-monospace,monospace'; x.fillText('ID: '+rec.certId,110,1035);
+  x.textAlign='right'; x.fillText('Checked in '+new Date(rec.time).toLocaleString(),W-110,1035);
+}
+$('dlBtn').addEventListener('click',()=>{
+  const a=document.createElement('a'); a.href=$('canvas').toDataURL('image/png');
+  a.download='certificate-'+(current.name||'attendee').replace(/\s+/g,'-')+'.png'; a.click();
+});
+$('prBtn').addEventListener('click',()=>{
+  const w=window.open('','_blank'); if(!w) return say($('ceMsg'),'Pop-up blocked. Use Download PNG instead.','bad');
+  w.document.write('<title>Certificate</title><style>@page{size:landscape;margin:0}body{margin:0}img{width:100%}</style><img src="'+$('canvas').toDataURL('image/png')+'">');
+  w.document.close(); w.onload=()=>w.print();
+});
+
+/* Organizer */
+let rows=[];
+async function loadAdmin(){
+  const r = await api({action:'admin',pin:$('pin').value});
+  if(!r.ok) return say($('pinMsg'),r.error,'bad');
+  $('pinMsg').innerHTML=''; $('panel').classList.remove('hidden');
+  rows=r.rows; $('cnt').textContent=rows.length; $('exp').textContent=r.rosterCount;
+  const tb=$('log'); tb.innerHTML='';
+  rows.slice().reverse().forEach(x=>{
+    const tr=document.createElement('tr');
+    [x.name,x.email,new Date(x.time).toLocaleString(),x.certId].forEach(v=>{const td=document.createElement('td'); td.textContent=v; tr.appendChild(td);});
+    tb.appendChild(tr);
+  });
+  if(!rows.length){ const tr=document.createElement('tr'), td=document.createElement('td'); td.colSpan=4; td.textContent='No one has checked in yet.'; tr.appendChild(td); tb.appendChild(tr); }
+}
+$('pinBtn').addEventListener('click',()=>run($('pinBtn'),'View attendance',$('pinMsg'),loadAdmin));
+$('refBtn').addEventListener('click',()=>run($('refBtn'),'Refresh',$('pinMsg'),loadAdmin));
+$('csvBtn').addEventListener('click',()=>{
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const csv=['Name,Email,Time,Certificate ID'].concat(rows.map(r=>[r.name,r.email,r.time,r.certId].map(q).join(','))).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='attendance.csv'; a.click();
+});
+header(); init();
 </script>
 </body>
 </html>

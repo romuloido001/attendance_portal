@@ -1,19 +1,26 @@
-# Attendance Portal (GitHub Pages + Google Sheet + automatic certificate email)
+# Event Attendance Portal (GitHub Pages + Google Sheets)
 
-Files
-- index.html : the portal page (already contains your web app URL). Upload to GitHub.
-- Code.gs    : paste into Apps Script (Extensions > Apps Script from your Google Sheet). Do NOT upload to GitHub.
+Attendees check in on the website; check-ins are saved to your Google Sheet and certificates are generated in the browser.
 
-## Apps Script
-1. Open your Google Sheet > Extensions > Apps Script. Delete everything, paste Code.gs, edit the CFG block (event name, date, organizer, signatory, code). Save.
-2. Choose function doGet > Run, and approve the permissions (needed to send email).
-3. Deploy > Manage deployments > pencil icon > Version: New version > Deploy.
-   (Web app, Execute as: Me, Who has access: Anyone.)
-4. Open your /exec URL in a browser. You should see JSON like {"name":"...","date":"..."}.
+## 1. Set up the Google Sheet backend
+1. Create a new Google Sheet.
+2. Go to **Extensions → Apps Script**, delete the sample code and paste in `Code.gs`.
+3. Select the `setup` function and click **Run**. Approve the permissions. This creates three tabs: `Settings`, `Roster`, `Attendance`.
+4. Click **Deploy → New deployment → Web app**. Set **Execute as: Me** and **Who has access: Anyone**, then **Deploy**.
+5. Copy the **Web app URL** (ends in `/exec`).
 
-## GitHub Pages
-1. Create a repository and upload index.html.
-2. Settings > Pages > Deploy from a branch > main / (root).
-3. Open https://<username>.github.io/<repo>/ and test with your own email.
+## 2. Configure the site
+1. Open `index.html` and paste the URL into `const API_URL = '';` near the top of the script.
+2. Edit the `Settings` tab in your Sheet: event name, date, venue, organizer, signatory, `mode` (`open` or `roster`), `certificates` (`yes` or `no`) and `adminPin` (change it from 1234).
+3. If using roster mode, fill the `Roster` tab (Name in column A, Email in column B).
 
-If you create a NEW deployment, paste the new URL into API_URL in index.html.
+## 3. Publish on GitHub Pages
+1. Upload `index.html` and this README to a new repository (you don't need to upload `Code.gs`).
+2. **Settings → Pages → Deploy from a branch → main / (root) → Save**.
+3. Your portal is live at `https://<username>.github.io/<repo>/`.
+
+## Notes
+- If you change `Code.gs` later, use **Deploy → Manage deployments → Edit → New version** so the same URL updates.
+- Set `certificates` to `no` until you want attendees to download certificates.
+- The organizer PIN is checked on the server, but it is a simple PIN, so don't store sensitive data in the Sheet.
+- Apps Script free accounts have daily quota limits. That's plenty for most events, but test with a few people before a large one.

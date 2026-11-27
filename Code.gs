@@ -1,67 +1,94 @@
-// Google Apps Script: records attendance in the bound Sheet and emails a PDF certificate automatically.
-const CFG = {
-  EVENT_NAME: "Your Event Name",
-  EVENT_DATE: "27 November 2026",
-  ORGANIZER: "Your Organization",
-  SIGNATORY: "Juan Dela Cruz, Program Director",
-  CODE: "123"                     // event code attendees must enter
-};
+/**
+ * Attendance portal backend (Google Apps Script, bound to a Google Sheet).
+ * 1. Open the Sheet > Extensions > Apps Script, paste this file.
+ * 2. Run setup() once and approve permissions.
+ * 3. Deploy > New deployment > Web app > Execute as: Me, Access: Anyone.
+ * 4. Copy the /exec URL into API_URL in index.html.
+ */
+const PUBLIC_KEYS = ['eventName','date','venue','organizer','signatory','mode','certificates'];
 
-function doGet() {
-  return out({name: CFG.EVENT_NAME, date: CFG.EVENT_DATE, org: CFG.ORGANIZER});
+function setup() {
+  const ss = SpreadsheetApp.getActive();
+  const make = (name, rows) => {
+    let sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    if (sh.getLastRow() === 0) sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+    return sh;
+  };
+  make('Settings', [
+    ['eventName', 'Your Event Name'], ['date', '27 November 2026'], ['venue', 'Manila'],
+    ['organizer', 'Organizer'], ['signatory', 'Name, Title'],
+    ['mode', 'open'],          // open = walk-ins allowed, roster = roster only
+    ['certificates', 'yes'],   // yes = available, no = not released yet
+    ['adminPin', '1234']
+  ]);
+  make('Roster', [['Name', 'Email']]);
+  make('Attendance', [['Timestamp', 'Name', 'Email', 'Certificate ID']]);
+}
+
+function sheet_(n) {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(n);
+  if (!sh) { setup(); sh = ss.getSheetByName(n); }  // create missing tabs automatically
+  return sh;
+}
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function norm_(s) { return String(s || '').trim().toLowerCase(); }
+
+function settings_() {
+  const o = {};
+  sheet_('Settings').getDataRange().getValues().forEach(r => { if (r[0]) o[String(r[0]).trim()] = String(r[1]).trim(); });
+  return o;
+}
+function certId_(email, event) {
+  const d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, email + '|' + event);
+  return 'CERT-' + d.slice(0, 4).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('').toUpperCase();
+}
+function attendance_() {
+  return sheet_('Attendance').getDataRange().getValues().slice(1).filter(r => r[2]);
+}
+
+function doGet(e) {
+  const s = settings_(), pub = {};
+  PUBLIC_KEYS.forEach(k => pub[k] = s[k] || '');
+  return out_({ ok: true, config: pub });
 }
 
 function doPost(e) {
-  try {
-    const d = JSON.parse(e.postData.contents);
-    const name = String(d.name || "").trim(), email = String(d.email || "").trim().toLowerCase();
-    if (!name) throw new Error("Please enter your name.");
-    if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error("Please enter a valid email.");
-    if (String(d.code || "").trim().toLowerCase() !== CFG.CODE.toLowerCase()) throw new Error("That event code is not correct.");
+  let p;
+  try { p = JSON.parse(e.postData.contents); } catch (err) { return out_({ ok: false, error: 'Bad request.' }); }
+  const s = settings_();
+  const email = norm_(p.email);
 
-    const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  if (p.action === 'checkin') {
+    const name = String(p.name || '').trim();
+    if (!name || !/^\S+@\S+\.\S+$/.test(email)) return out_({ ok: false, error: 'Enter your full name and a valid email address.' });
+    if (s.mode === 'roster') {
+      const onRoster = sheet_('Roster').getDataRange().getValues().slice(1).some(r => norm_(r[1]) === email);
+      if (!onRoster) return out_({ ok: false, error: 'That email is not on the roster. Check the spelling or ask the organizer.' });
+    }
+    const lock = LockService.getScriptLock();
+    lock.waitLock(15000);
     try {
-      const sh = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
-      if (sh.getLastRow() === 0) sh.appendRow(["Timestamp", "Name", "Email", "Certificate ID"]);
-      const emails = sh.getLastRow() > 1 ? sh.getRange(2, 3, sh.getLastRow() - 1, 1).getValues().flat().map(String) : [];
-      if (emails.indexOf(email) !== -1) throw new Error("This email has already checked in. Check your inbox (and spam).");
-      const id = "CERT-" + Utilities.getUuid().slice(0, 8).toUpperCase();
-      sh.appendRow([new Date(), name, email, id]);
-      sendCertificate(name, email, id);
+      const existing = attendance_().find(r => norm_(r[2]) === email);
+      if (existing) return out_({ ok: true, status: 'already', name: existing[1] });
+      sheet_('Attendance').appendRow([new Date(), name, email, certId_(email, s.eventName)]);
+      return out_({ ok: true, status: 'new', name: name });
     } finally { lock.releaseLock(); }
-    return out({ok: true});
-  } catch (err) {
-    return out({ok: false, error: err.message});
   }
+
+  if (p.action === 'cert') {
+    if (s.certificates !== 'yes') return out_({ ok: false, error: 'Certificates are not released yet. Please check back after the event.' });
+    const r = attendance_().find(r => norm_(r[2]) === email);
+    if (!r) return out_({ ok: false, error: 'No check-in found for that email. Check in first, or confirm the spelling.' });
+    return out_({ ok: true, record: { name: r[1], time: r[0], email: email, certId: r[3] } });
+  }
+
+  if (p.action === 'admin') {
+    if (String(p.pin) !== s.adminPin) return out_({ ok: false, error: 'Incorrect PIN.' });
+    const rows = attendance_().map(r => ({ time: r[0], name: r[1], email: r[2], certId: r[3] }));
+    const rosterCount = sheet_('Roster').getLastRow() - 1;
+    return out_({ ok: true, rows: rows, rosterCount: Math.max(0, rosterCount) });
+  }
+
+  return out_({ ok: false, error: 'Unknown action.' });
 }
-
-function sendCertificate(name, email, id) {
-  const pdf = Utilities.newBlob(certHtml(name, id), "text/html", "certificate.html")
-    .getAs("application/pdf").setName("Certificate of Attendance - " + name + ".pdf");
-  MailApp.sendEmail({
-    to: email,
-    subject: "Certificate of Attendance – " + CFG.EVENT_NAME,
-    body: "Hello " + name + ",\n\nThank you for attending " + CFG.EVENT_NAME + " on " + CFG.EVENT_DATE +
-          ".\nYour certificate of attendance is attached.\n\nCertificate ID: " + id + "\n\n" + CFG.SIGNATORY,
-    attachments: [pdf]
-  });
-}
-
-function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-
-function certHtml(name, id) {
-  return '<html><body style="margin:0;font-family:Georgia,serif;text-align:center;color:#1f2430">' +
-    '<div style="border:8px solid #1f4e79;padding:6px;margin:10px"><div style="border:2px solid #b8924a;padding:60px 30px">' +
-    '<div style="font-size:14px;letter-spacing:2px">' + esc(CFG.ORGANIZER.toUpperCase()) + '</div>' +
-    '<h1 style="font-size:38px;color:#1f4e79;margin:30px 0">Certificate of Attendance</h1>' +
-    '<p style="font-size:16px">This is to certify that</p>' +
-    '<p style="font-size:34px;font-style:italic;color:#b8924a;border-bottom:1px solid #1f2430;display:inline-block;padding:0 24px 6px;margin:14px 0">' + esc(name) + '</p>' +
-    '<p style="font-size:16px">attended</p>' +
-    '<p style="font-size:24px;font-weight:bold;margin:8px 0">' + esc(CFG.EVENT_NAME) + '</p>' +
-    '<p style="font-size:16px">' + esc(CFG.EVENT_DATE) + '</p>' +
-    '<p style="margin-top:70px;border-top:1px solid #1f2430;display:inline-block;padding-top:6px;font-size:14px">' + esc(CFG.SIGNATORY) + '</p>' +
-    '<p style="font-size:11px;color:#6a7080;margin-top:30px">Certificate ID: ' + id + '</p>' +
-    '</div></div></body></html>';
-}
-
-function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
