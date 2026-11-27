@@ -8,7 +8,7 @@ const CFG = {
   CODE: "123",            // must match the event code you tell attendees
   NAME_Q: "Full name",          // form question titles (must match exactly)
   EMAIL_Q: "Email",
-  CODE_Q: "Event code"
+  CODE_Q: "123"
 };
 
 function setup() {
